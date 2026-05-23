@@ -12,7 +12,11 @@ import mlx.nn as nn
 
 @dataclass(slots=True)
 class ShardedModel:
-    """A view of a full mlx-lm model that holds only this rank's slice."""
+    """A view of a full mlx-lm model that holds only this rank's slice.
+
+    tied_lm_head is True when output projection uses embed.as_linear(x)
+    instead of a separate lm_head module.
+    """
 
     rank: int
     world_size: int
@@ -22,6 +26,7 @@ class ShardedModel:
     embed: nn.Embedding | None
     norm: nn.Module | None
     lm_head: nn.Module | None
+    tied_lm_head: bool
     config: Any
     tokenizer: Any
 
@@ -45,20 +50,23 @@ def shard_model(
     if layer_start < 0 or layer_end > len(layers) or layer_start >= layer_end:
         raise ValueError("layer_range must be a non-empty half-open range within model layers")
 
+    tied_lm_head = not hasattr(full_model, "lm_head")
+    is_last_rank = rank == world_size - 1
     owned_layers = list(layers[layer_start:layer_end])
-    embed = full_model.model.embed_tokens if rank == 0 else None
-    norm = full_model.model.norm if rank == world_size - 1 else None
-    lm_head = full_model.lm_head if rank == world_size - 1 else None
+    embed = full_model.model.embed_tokens if rank == 0 or (tied_lm_head and is_last_rank) else None
+    norm = full_model.model.norm if is_last_rank else None
+    lm_head = None if tied_lm_head or not is_last_rank else full_model.lm_head
     config = _config(full_model)
 
     for index in range(len(layers)):
         if index < layer_start or index >= layer_end:
             layers[index] = None
 
-    if rank != 0:
+    if rank != 0 and not (tied_lm_head and is_last_rank):
         full_model.model.embed_tokens = None
-    if rank != world_size - 1:
+    if not is_last_rank:
         full_model.model.norm = None
+    if not tied_lm_head and not is_last_rank:
         full_model.lm_head = None
 
     gc.collect()
@@ -73,6 +81,7 @@ def shard_model(
         embed=embed,
         norm=norm,
         lm_head=lm_head,
+        tied_lm_head=tied_lm_head,
         config=config,
         tokenizer=tokenizer,
     )

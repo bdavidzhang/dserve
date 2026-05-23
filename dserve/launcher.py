@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from typing import Literal, NoReturn, overload
 
@@ -54,6 +55,8 @@ def exec_mlx_launch(
 
     argv = [
         "mlx.launch",
+        "--python",
+        sys.executable,
         "--backend",
         config.backend,
         "--hostfile",

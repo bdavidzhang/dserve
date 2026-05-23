@@ -47,6 +47,7 @@ def test_shard_model_rank_0_keeps_embed_and_first_half(small_model_and_tokenizer
 
     assert sharded.embed is not None
     assert sharded.lm_head is None
+    assert sharded.tied_lm_head is True
     assert len(sharded.layers) == 12
     assert all(layer is None for layer in model.model.layers[12:])
 
@@ -60,11 +61,29 @@ def test_shard_model_last_rank_keeps_norm_lm_head_and_second_half(
 
     sharded = shard_model(model, tokenizer, rank=1, world_size=2, layer_range=(12, 24))
 
-    assert sharded.embed is None
-    assert sharded.lm_head is not None
+    if sharded.tied_lm_head:
+        assert sharded.embed is not None
+        assert sharded.lm_head is None
+    else:
+        assert sharded.embed is None
+        assert sharded.lm_head is not None
+
+    assert sharded.tied_lm_head is True
     assert sharded.norm is not None
     assert len(sharded.layers) == 12
     assert all(layer is None for layer in model.model.layers[:12])
+
+
+def test_shard_model_tied_embedding_detection(small_model_and_tokenizer) -> None:
+    from dserve.model.adapt import shard_model
+
+    model, tokenizer = small_model_and_tokenizer
+
+    sharded = shard_model(model, tokenizer, rank=1, world_size=2, layer_range=(12, 24))
+
+    assert sharded.tied_lm_head is True
+    assert sharded.embed is not None
+    assert sharded.lm_head is None
 
 
 def test_shard_model_releases_unowned_layer_memory_best_effort(

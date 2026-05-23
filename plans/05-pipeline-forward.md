@@ -10,7 +10,7 @@ This is the heart of the project. You're implementing the per-token forward pass
 - `dserve/parallel/pipeline.py` (scaffolded) — your home file
 - The example we're loosely emulating: `mlx_lm/examples/sharded_generate.py` upstream
 
-**Depends on:** plans 02 (`init_cluster`, group), 03 (`ShardPlan`), 04 (`ShardedModel`).
+**Depends on:** plans 02 (`init_cluster`, group), 03 (`ShardPlan`), 04 (`ShardedModel` — including the `tied_lm_head` field added in the plan 04 fix-up).
 **Blocks:** plans 07, 08.
 
 ## Deliverables
@@ -92,23 +92,25 @@ middle rank k (0 < k < N-1):
    for layer, cache in zip(my_layers, kv_caches):
        x = layer(x, cache=cache)
    send_activation(x, next_rank, group)
-   # forward the sampled-token "ack" around the ring
-   tok = mx.distributed.recv(shape=(1,), dtype=int32, src=prev_rank, group)
-   mx.distributed.send(tok, dst=next_rank, group)
    return None
+   # Middle ranks do NOT relay the sampled token back to rank 0.
+   # The last rank sends the token directly to rank 0 via ring closure.
 
 last rank N-1:
    x = recv_activation(template, src=prev_rank, group)
    for layer, cache in zip(my_layers, kv_caches):
        x = layer(x, cache=cache)
    x = norm(x)
-   logits = lm_head(x)                             # (1, 1, V)
+   if sharded.tied_lm_head:
+       logits = sharded.embed.as_linear(x)         # tied embedding (Qwen-style)
+   else:
+       logits = sharded.lm_head(x)                 # untied lm_head
    sampled = argmax(logits[:, -1, :]).astype(int32)
-   send_activation(sampled, dst=next_rank, group)  # dst=0, ring constraint OK
+   send_activation(sampled, dst=next_rank, group)  # dst = (N-1+1) % N = 0 — ring closure
    return None
 ```
 
-**Crucial:** the ring back from rank N-1 to rank 0 works because `(N-1+1) % N == 0` — that's the only "long jump" the ring backend allows.
+**Crucial — ring closure is the ONLY backward hop:** rank N-1 sends the sampled token directly to rank 0 because `(N-1 + 1) % N == 0` and `0` is adjacent to `N-1` in the ring. No relay is needed; middle ranks must NOT call recv/send for the sampled token, or they will block forever (rank 0 never sends a token — it's the consumer, not the producer).
 
 The template tensor for recv: hidden_size and dtype must match the activation. Compute it once from `sharded.config.hidden_size` and `sharded.config.torch_dtype` (or however mlx-lm represents it).
 
@@ -145,6 +147,8 @@ This is the linchpin test. If this passes, pipeline-parallel is real.
 ## Notes for the implementer
 
 - The ring-backend send/recv constraint is the single most likely place this breaks. Add an `assert` at the top of `send_activation` that checks `dst == next_rank(my, n)` when backend is "ring". Catching this early is much nicer than a cryptic mlx error.
+- **Deadlock to avoid:** an earlier draft of this plan had middle ranks recv/send the sampled token along the ring as an "ack." That deadlocks for N >= 3 because rank 0 never sends a token (it's the consumer), so middle ranks block forever on `recv` from `prev_rank`. Middle ranks must finish after sending their activation forward — no token relay.
+- **Tied vs untied LM head:** the last rank's projection differs depending on whether the model ties embedding and unembedding weights. Branch on `sharded.tied_lm_head` (set by `shard_model` in plan 04). For tied: `sharded.embed.as_linear(x)`. For untied: `sharded.lm_head(x)`. When `tied_lm_head` is true, `shard_model` keeps `embed_tokens` on the last rank in addition to rank 0; verify this when you read the updated plan 04.
 - KV cache lifetime: caches must persist across decode steps for the same sequence. The Batcher (plan 07) will own them. For tests, just keep them as local variables.
 - `mx.eval()` after `send` to ensure the data is actually pushed. Read mlx-lm's sharded_generate.py if unsure about lazy-eval timing.
 - Don't add timeouts on send/recv — if a rank dies, we want the whole thing to die. Liveness is the user's problem.

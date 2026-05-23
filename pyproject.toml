@@ -35,4 +35,5 @@ packages = ["dserve"]
 asyncio_mode = "auto"
 markers = [
     "integration: tests that spawn subprocesses or hit the network",
+    "slow: tests that require a long-running model/server smoke",
 ]

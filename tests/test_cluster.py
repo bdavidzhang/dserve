@@ -87,20 +87,20 @@ def test_exec_mlx_launch_dry_run_ring() -> None:
     argv = exec_mlx_launch(
         make_config(backend="ring"),
         Path("/tmp/hosts.json"),
-        ["python", "-m", "dserve", "serve", "cluster.toml"],
+        ["dserve/__main__.py", "serve", "cluster.toml"],
         dry_run=True,
     )
 
     assert argv == [
         "mlx.launch",
+        "--python",
+        sys.executable,
         "--backend",
         "ring",
         "--hostfile",
         "/tmp/hosts.json",
         "--",
-        "python",
-        "-m",
-        "dserve",
+        "dserve/__main__.py",
         "serve",
         "cluster.toml",
     ]
@@ -111,12 +111,14 @@ def test_exec_mlx_launch_dry_run_jaccl() -> None:
     argv = exec_mlx_launch(
         make_config(backend="jaccl"),
         Path("/tmp/jaccl-hosts.json"),
-        ["python", "-m", "dserve", "serve", "cluster.toml"],
+        ["dserve/__main__.py", "serve", "cluster.toml"],
         dry_run=True,
     )
 
     assert argv == [
         "mlx.launch",
+        "--python",
+        sys.executable,
         "--backend",
         "jaccl",
         "--hostfile",
@@ -124,9 +126,7 @@ def test_exec_mlx_launch_dry_run_jaccl() -> None:
         "--env",
         "MLX_METAL_FAST_SYNCH=1",
         "--",
-        "python",
-        "-m",
-        "dserve",
+        "dserve/__main__.py",
         "serve",
         "cluster.toml",
     ]
@@ -141,7 +141,7 @@ def test_local_mlx_launch_healthcheck(tmp_path: Path) -> None:
     config_path = write_config(tmp_path / "cluster.toml")
     entry_path = Path(__file__).with_name("_cluster_entry.py")
     result = subprocess.run(
-        [mlx_launch, "-n", "2", sys.executable, str(entry_path), str(config_path)],
+        [mlx_launch, "--python", sys.executable, "-n", "2", str(entry_path), str(config_path)],
         check=False,
         capture_output=True,
         text=True,
