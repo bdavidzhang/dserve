@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from dserve.config import ClusterConfig, ParallelConfig, PeerConfig, ServingConfig
-from dserve.launcher import exec_mlx_launch, write_hostfile
+from dserve.launcher import exec_mlx_launch, exec_single_rank, write_hostfile
 
 
 def make_config(*, backend: str = "ring") -> ClusterConfig:
@@ -130,6 +130,12 @@ def test_exec_mlx_launch_dry_run_jaccl() -> None:
         "serve",
         "cluster.toml",
     ]
+
+
+def test_exec_single_rank_dry_run() -> None:
+    argv = exec_single_rank(["foo.py", "serve", "x"], dry_run=True)
+
+    assert argv == [sys.executable, "foo.py", "serve", "x"]
 
 
 @pytest.mark.integration

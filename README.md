@@ -37,6 +37,17 @@ Working v0. 64 tests passing, including a token-for-token correctness check agai
 
 ## Quick start
 
+### Prerequisite: enable passwordless SSH (even for single-Mac smoke tests)
+
+`mlx.launch` uses SSH to spawn ranks on each peer, and it does this even when the peer is `localhost`. macOS ships with the SSH server off by default, so before you run `dserve up` for the first time on a given Mac, do the following:
+
+1. Turn on Remote Login: System Settings > General > Sharing > Remote Login. Toggle on.
+2. Set up a key if you don't have one: `ssh-keygen -t ed25519` (accept defaults; if you already have a key, do NOT overwrite it).
+3. Authorize the key for yourself: `ssh-copy-id $USER@localhost`. The first time it will prompt for the host fingerprint (accept it) and then your macOS login password (one-time).
+4. Verify: `ssh $USER@localhost echo ok` should print `ok` with no password prompt.
+
+For a multi-Mac cluster, do the same `ssh-copy-id $USER@<peer-hostname>` from the coordinator to each peer.
+
 ### Single Mac (smoke test)
 
 ```bash
@@ -54,13 +65,15 @@ curl localhost:8000/v1/chat/completions \
   -d '{"model":"mlx-community/Qwen2.5-0.5B-Instruct-4bit","messages":[{"role":"user","content":"hi"}],"stream":true}'
 ```
 
+If `dserve up` exits with `[WARN] Node with rank 0 exited with code 255`, that's almost always SSH. Verify the prerequisite above with `ssh $USER@localhost echo ok` before re-running.
+
 ### Multi-Mac (the real thing)
 
 On every Mac that will participate:
 
 1. Install `dserve` and ensure the model is in the Hugging Face cache (`mlx_lm.load` will download it once).
 2. Configure System Settings > Network > Thunderbolt Bridge with static IPs such as `169.254.10.<rank+1>`. Subnet `255.255.255.0`. Or skip this and use LAN IPs over WiFi at the cost of throughput.
-3. Make sure the coordinator can SSH to each peer without a password. `mlx.launch` SSHes around.
+3. Enable Remote Login (see the prerequisite section above) and authorize the coordinator's SSH key on each peer: from the coordinator, `ssh-copy-id $USER@<peer-hostname>`. Verify each with `ssh $USER@<peer-hostname> echo ok`.
 
 Then on the coordinator only: copy `cluster.toml.example` to `cluster.toml`, fill in real peers, and run `dserve up cluster.toml`. The cluster comes up, HTTP serves on `:8000`, and any OpenAI client pointed at `http://<coordinator>:8000/v1` works.
 

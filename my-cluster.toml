@@ -1,0 +1,16 @@
+backend = "ring"
+interconnect = "lan"
+model = "mlx-community/Qwen3-4B-4bit"
+
+[parallel]
+
+[serving]
+port = 8000
+
+[[peers]]
+rank = 0
+hostname = "localhost"
+addr = "127.0.0.1"
+port = 5555
+role = "coordinator"
+mem_gb = 64

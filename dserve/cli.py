@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 import click
 
 from dserve.config import load_config
-from dserve.launcher import exec_mlx_launch, write_hostfile
+from dserve.launcher import exec_mlx_launch, exec_single_rank, write_hostfile
 
 if TYPE_CHECKING:
     from dserve.serving.api import Message
@@ -42,11 +42,14 @@ def main(log_level: str) -> None:
 @main.command()
 @click.argument("config_path", type=click.Path(exists=True, dir_okay=False, path_type=Path))
 def up(config_path: Path) -> None:
-    """Launch the cluster via mlx.launch."""
+    """Launch the cluster via mlx.launch, or directly for single-peer configs."""
 
     config = load_config(config_path)
-    hostfile = write_hostfile(config)
     entry = [str(_entry_script()), "serve", str(config_path)]
+    if len(config.peers) == 1:
+        exec_single_rank(entry)
+        return
+    hostfile = write_hostfile(config)
     exec_mlx_launch(config, hostfile, entry)
 
 

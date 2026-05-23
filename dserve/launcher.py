@@ -71,3 +71,40 @@ def exec_mlx_launch(
 
     os.execvp(argv[0], argv)
     raise RuntimeError("os.execvp returned unexpectedly")
+
+
+@overload
+def exec_single_rank(
+    entry_argv: list[str],
+    *,
+    dry_run: Literal[True],
+) -> list[str]: ...
+
+
+@overload
+def exec_single_rank(
+    entry_argv: list[str],
+    *,
+    dry_run: Literal[False] = False,
+) -> NoReturn: ...
+
+
+def exec_single_rank(
+    entry_argv: list[str],
+    *,
+    dry_run: bool = False,
+) -> list[str] | NoReturn:
+    """Replace the current process with `python <entry_argv...>`, bypassing mlx.launch.
+
+    Used when the cluster has exactly one peer so we don't SSH back to ourselves or
+    write a hostfile. MLX_HOSTFILE is intentionally left unset so
+    `mx.distributed.init(backend="ring")` falls back to a singleton group.
+    """
+
+    argv = [sys.executable, *entry_argv]
+
+    if dry_run:
+        return argv
+
+    os.execvp(argv[0], argv)
+    raise RuntimeError("os.execvp returned unexpectedly")

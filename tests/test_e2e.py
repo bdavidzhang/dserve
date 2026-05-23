@@ -24,12 +24,43 @@ def test_cli_help_shows_runtime_commands() -> None:
     assert "down" in result.output
 
 
-def test_up_passes_script_entry_to_launcher(
+def test_up_single_peer_skips_mlx_launch(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config_path = tmp_path / "cluster.toml"
     config_path.write_text(_single_rank_localhost_config("test-model"), encoding="utf-8")
+    captured: dict[str, object] = {}
+
+    def fail_write_hostfile(*args: object, **kwargs: object) -> None:
+        pytest.fail("write_hostfile must not be called for single-peer configs")
+
+    def fail_exec_mlx_launch(*args: object, **kwargs: object) -> None:
+        pytest.fail("exec_mlx_launch must not be called for single-peer configs")
+
+    def fake_exec_single_rank(entry):
+        captured["entry"] = entry
+
+    monkeypatch.setattr("dserve.cli.write_hostfile", fail_write_hostfile)
+    monkeypatch.setattr("dserve.cli.exec_mlx_launch", fail_exec_mlx_launch)
+    monkeypatch.setattr("dserve.cli.exec_single_rank", fake_exec_single_rank)
+
+    result = CliRunner().invoke(main, ["up", str(config_path)])
+
+    assert result.exit_code == 0, result.output
+    entry = captured["entry"]
+    assert isinstance(entry, list)
+    assert entry[0].endswith("dserve/__main__.py")
+    assert entry[1:] == ["serve", str(config_path)]
+    assert sys.executable not in entry
+
+
+def test_up_multi_peer_uses_mlx_launch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config_path = tmp_path / "cluster.toml"
+    config_path.write_text(_two_rank_localhost_config("test-model"), encoding="utf-8")
     captured: dict[str, object] = {}
 
     def fake_write_hostfile(config):
@@ -40,12 +71,16 @@ def test_up_passes_script_entry_to_launcher(
         captured["hostfile"] = hostfile
         captured["entry"] = entry
 
+    def fail_exec_single_rank(*args: object, **kwargs: object) -> None:
+        pytest.fail("exec_single_rank must not be called for multi-peer configs")
+
     monkeypatch.setattr("dserve.cli.write_hostfile", fake_write_hostfile)
     monkeypatch.setattr("dserve.cli.exec_mlx_launch", fake_exec_mlx_launch)
+    monkeypatch.setattr("dserve.cli.exec_single_rank", fail_exec_single_rank)
 
     result = CliRunner().invoke(main, ["up", str(config_path)])
 
-    assert result.exit_code == 0
+    assert result.exit_code == 0, result.output
     entry = captured["entry"]
     assert isinstance(entry, list)
     assert entry[0].endswith("dserve/__main__.py")
