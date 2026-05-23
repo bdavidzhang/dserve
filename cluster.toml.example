@@ -1,0 +1,50 @@
+# Example cluster configuration. Copy to cluster.toml on the coordinator Mac
+# (gitignored — each cluster has its own).
+
+# mlx.distributed backend.
+#   "ring"   — TCP, works over WiFi/Ethernet/IP-over-Thunderbolt.
+#              send/recv only between adjacent ranks (fine for pipeline parallel).
+#   "jaccl"  — RDMA over Thunderbolt. Lowest latency. Requires fully-connected
+#              mesh (every Mac has a TB cable to every other Mac).
+#   "mpi"    — full-featured but extra install. Skip unless you need it.
+backend = "ring"
+
+# Informational only; used to pick smart defaults.
+interconnect = "thunderbolt"   # thunderbolt | lan
+
+# Model to serve. Loaded via mlx_lm.load on every rank.
+model = "mlx-community/gpt-oss-20b-MXFP4-Q4"
+
+[parallel]
+strategy        = "pipeline"   # pipeline | tensor | hybrid
+pipeline_groups = 1            # hybrid: number of tensor-parallel groups
+tensor_size     = 1            # hybrid: ranks per tensor group
+
+[serving]
+host = "0.0.0.0"
+port = 8000
+
+# --- Peers ---
+# Exactly one peer must have role = "coordinator". All ranks 0..N-1 contiguous.
+
+[[peers]]
+rank     = 0
+hostname = "studio.local"
+addr     = "169.254.10.1"      # Thunderbolt-bridge IP, or LAN IP
+port     = 5555
+role     = "coordinator"
+mem_gb   = 64                  # advisory; used by shard planner
+
+[[peers]]
+rank     = 1
+hostname = "mbp14.local"
+addr     = "169.254.10.2"
+port     = 5555
+mem_gb   = 36
+
+[[peers]]
+rank     = 2
+hostname = "mbp16.local"
+addr     = "169.254.10.3"
+port     = 5555
+mem_gb   = 96

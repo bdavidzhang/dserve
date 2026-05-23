@@ -1,0 +1,23 @@
+# cluster-specific config is not checked in
+cluster.toml
+hosts.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Local model cache override (if any)
+weights/
